@@ -71,8 +71,9 @@
       pw *= ra; qw *= ra;
       return toEquator(pw2 * x1 + pwqw * x2 + pw * x3, pwqw * x1 + qw2 * x2 - qw * x3, -pw * x1 + qw * x2 + (pw2 + qw2 - 1) * x3);
     }
-    return (ms) => {
-      const T = (ms / 86400000 + 2440587.5 - 2451545) / 36525;
+    const centuries = (ms) => (ms / 86400000 + 2440587.5 - 2451545) / 36525;
+    const at = (ms) => {
+      const T = centuries(ms);
       const e = heliocentric(earth.el, T), R = Math.hypot(...e);    // the Earth-Moon barycentre stands in for the Earth
       return {
         sun: toEquator(-e[0], -e[1], -e[2]),
@@ -88,6 +89,12 @@
         }),
       };
     };
+    // Just the Sun (au), for finding sunset without working out the Moon and the planets each time.
+    at.sun = (ms) => {
+      const e = heliocentric(earth.el, centuries(ms));
+      return toEquator(-e[0], -e[1], -e[2]);
+    };
+    return at;
   }
 
   /* ==========================================================
@@ -119,12 +126,17 @@
       return gradient;
     };
     // Each star's light: a tight bright core with a soft falloff, like a point blurred by a lens.
-    const glows = TINTS.map((color) => makeSprite(64, (g, size) => {
+    const glowSprite = (color) => makeSprite(64, (g, size) => {
       const c = size / 2;
       g.fillStyle = fade(g.createRadialGradient(c, c, 0, c, c, c), color,
         [[0, 1], [0.08, 0.95], [0.2, 0.42], [0.45, 0.1], [1, 0]]);
       g.fillRect(0, 0, size, size);
-    }));
+    });
+    const glows = TINTS.map(glowSprite);
+    // The same light in pure red, green and blue, added together to draw a star whose colours twinkle
+    // apart (see the twinkling, below). TINT_RGB: each tint's share of each, 0 to 1.
+    const primaries = ['#ff0000', '#00ff00', '#0000ff'].map(glowSprite);
+    const TINT_RGB = TINTS.map((hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255));
     // Diffraction spikes: the four-pointed cross a telescope puts on a bright star.
     const spikes = TINTS.map((color) => makeSprite(96, (g, size) => {
       const c = size / 2;
@@ -458,6 +470,10 @@
       o.x = 0; o.y = 0; o.alt = -1;
       return o;
     };
+    // Each star's own seed for its twinkling. It takes three draws, as each star always has, so
+    // everything drawn from chance after the stars (the grain, the galaxies' and nebulae's
+    // paintings) comes out as before.
+    const twinkleSeed = () => ((rand() * 4294967296) ^ (rand() * 65536) ^ (rand() * 256)) | 0;
     // The catalog stars (sky.js).
     const data = window.SKY_STARS || [];
     const names = window.SKY_NAMES || [];
@@ -468,12 +484,11 @@
       const t = Math.max(0, Math.min(1, (5.5 - mag) / 7)); // 0 at the faintest, about 1 for Sirius
       const faint = mag > 4.5;
       sky.push(at(data[i] / 100, data[i + 1] / 100, {
-        faint, tint, name: names[i / 5] || '', ly: data[i + 4] / 10, type: types[i / 5],
+        faint, tint, mag, name: names[i / 5] || '', ly: data[i + 4] / 10, type: types[i / 5],
         size: faint ? 0.7 + t * 4 : 3.5 + Math.pow(t, 1.4) * 26,
         base: faint ? 0.35 + t * 3 : 0.7 + t * 0.3,
         glow: glows[tint], spike: mag < 2 ? spikes[tint] : null,
-        depth: faint ? rand() * 0.15 : 0.08 + rand() * 0.2,   // how much it twinkles
-        speed: 0.05 + rand() * 0.25, phase: rand() * TAU,     // twinkles per second
+        seed: twinkleSeed(),
       }));
     }
     sky.sort((a, b) => a.tint - b.tint);                       // fewer fillStyle changes when drawing
@@ -481,11 +496,12 @@
     // The faintest stars the eye can find under a dark sky, magnitude 5.5 to 6.5 (sky.js).
     const dust = [];
     const faintData = window.SKY_FAINT || [];
+    const dustLook = (mag) => [0.6 + (6.5 - mag) * 0.5, 0.22 + (6.5 - mag) * 0.3];   // size, brightness
     for (let i = 0; i + 3 < faintData.length; i += 4) {
-      const mag = faintData[i + 2] / 10;
+      const mag = faintData[i + 2] / 10, [size, base] = dustLook(mag);
       dust.push(at(faintData[i] / 10, faintData[i + 1] / 10, {
-        tint: bvTint(faintData[i + 3] / 10), size: 0.6 + (6.5 - mag) * 0.5, base: 0.22 + (6.5 - mag) * 0.3,
-        depth: rand() * 0.15, speed: 0.05 + rand() * 0.25, phase: rand() * TAU,
+        tint: bvTint(faintData[i + 3] / 10), mag, size, base, dust: true,
+        seed: twinkleSeed(),
       }));
     }
     dust.sort((a, b) => a.tint - b.tint);
@@ -587,12 +603,10 @@
       at(0, 0, { name, planet: true, tint: PLANET_TINT[name] ?? 3, au: 0, mag: 99, faint: true, size: 0, base: 0 }));
     // Sized and lit by magnitude like the stars, except that Venus and Jupiter can outshine Sirius.
     function lookOf(p, mag) {
-      const t = Math.max(0, Math.min(1.35, (5.5 - mag) / 7));
       p.mag = mag;
-      p.faint = mag > 4.5;
-      p.size = p.faint ? 0.7 + t * 4 : 3.5 + Math.pow(t, 1.4) * 26;
-      p.base = p.faint ? 0.35 + t * 3 : 0.7 + Math.min(1, t) * 0.3;
-      p.spike = mag < 2 ? spikes[p.tint] : null;
+      const l = starLook(mag, false);
+      p.faint = l.faint; p.size = l.size; p.base = l.base;
+      p.spike = l.spike ? spikes[p.tint] : null;
     }
     // The Moon, drawn MOON_SIZE times its real size (the way the deep-sky objects are drawn larger than
     // life), lit from where the Sun really is, with its north toward the ecliptic's (the Moon's axis
@@ -618,6 +632,7 @@
       // The Sun's longitude along the ecliptic, which the meteor showers keep to.
       const [sx, sy, sz] = now.sun;
       sunLon = (Math.atan2(sy * Math.cos(OBL) + sz * Math.sin(OBL), sx) / RAD + 360) % 360;
+      toHorizon(now.sun, sunDir);                                // and where it is from here, for the twilight
       // The Moon is near enough that where you stand moves it, by up to a degree: seen from San
       // Francisco rather than from the Earth's centre, it sits lower in the sky.
       const g = now.moon, R = window.SKY_MOON.earth;
@@ -704,14 +719,15 @@
     // Sky time starts at the real time the scene opens and runs TIME_LAPSE times faster than the
     // animation clock from there, so it holds still while paused and picks up where it left off.
     // ?sky=2026-12-14T02:00-08:00 in the address opens on that moment instead, to see a shower ahead of time.
-    let lst = 0, scale = 1, st = 1, ct = 0, clockNow = 0, clockStart = null;
+    // The daytime is skipped (see the twilight, below): `skip` is how much sky time that has jumped over.
+    let lst = 0, scale = 1, st = 1, ct = 0, clockNow = 0, clockStart = null, skip = 0;
     const asked = Date.parse(new URLSearchParams(location.search).get('sky') || '');
     const skyStart = Number.isFinite(asked) ? asked : Date.now();
     const lstAt = (ms) => {
       const days = ms / 86400000 + 2440587.5 - 2451545;              // since J2000
       return ((280.46061837 + 360.98564736629 * days + LON) % 360) * RAD;
     };
-    const skyTime = () => skyStart + (clockStart === null ? 0 : clockNow - clockStart) * TIME_LAPSE;
+    const skyTime = () => skyStart + skip + (clockStart === null ? 0 : clockNow - clockStart) * TIME_LAPSE;
     function project(o) {
       const ha = lst - o.ra, ch = Math.cos(ha);
       const up = o.sd * sinLat + o.cd * cosLat * ch;
@@ -740,10 +756,10 @@
     // night near sea level, with the airmass from Kasten & Young (1989). The eye judges brightness in
     // magnitudes, not light, so it's taken off on that scale: anything dimmed by 3 or more is gone.
     const EXTINCTION = 0.2;
+    const airmass = (alt) => 1 / (Math.sin(alt) + 0.50572 * Math.pow(alt / RAD + 6.07995, -1.6364));
+    const dimmed = (mass) => Math.max(0, 1 - EXTINCTION * (mass - 1) / 3);
     function air(alt) {
-      if (alt <= 0) return 0;
-      const mass = 1 / (Math.sin(alt) + 0.50572 * Math.pow(alt / RAD + 6.07995, -1.6364));
-      return Math.max(0, 1 - EXTINCTION * (mass - 1) / 3);
+      return alt <= 0 ? 0 : dimmed(airmass(alt));
     }
     // The view: how big the sky is on screen and how far it's tilted up. Depends only on the window.
     function aim() {
@@ -861,6 +877,262 @@
       ctx.globalAlpha = 1;
     }
 
+    /* How a star looks at magnitude m: its size and brightness, and whether it's a soft glow with
+       spikes or just a point. The stars and planets are made with this, and in twilight each is drawn
+       the way a fainter one would be (see below). Faint stars (`dust`) keep their own scale, as made
+       above. Past the faintest the catalog goes, 6.5, they fade out over half a magnitude. */
+    const seen = { size: 0, base: 0, faint: false, spike: false };
+    function starLook(m, dust) {
+      if (dust) {
+        const k = Math.min(6.5, m);
+        seen.size = 0.6 + (6.5 - k) * 0.5;
+        seen.base = (0.22 + (6.5 - k) * 0.3) * Math.max(0, Math.min(1, (7 - m) / 0.5));
+        seen.faint = true; seen.spike = false;
+        return seen;
+      }
+      const t = Math.max(0, Math.min(1.35, (5.5 - m) / 7));
+      seen.faint = m > 4.5;
+      seen.spike = m < 2;
+      seen.size = seen.faint ? 0.7 + t * 4 : 3.5 + Math.pow(t, 1.4) * 26;
+      seen.base = (seen.faint ? 0.35 + t * 3 : 0.7 + Math.min(1, t) * 0.3) * Math.max(0, Math.min(1, (7 - m) / 0.5));
+      return seen;
+    }
+
+    /* Twilight: the sky's own glow after sunset and before sunrise (twilight.js). With the Sun below
+       the horizon the ground is in the Earth's shadow but the air overhead isn't, and it scatters
+       sunlight down to us: bright and warm low toward the Sun, deep blue overhead (ozone takes out
+       the yellow), and the Earth's shadow rising opposite. tools/pack_twilight.py works out its
+       brightness and colour for every height of the Sun down to 20 degrees below the horizon, and
+       every direction.
+       The stars come out as it fades, the brightest first: against a brighter sky the eye needs a
+       star to be brighter to see it at all. How much brighter is Hecht's threshold (1947), as Crumey
+       restates it in modern units (2014, MNRAS 442, 2600, eq. 20), from a dark night's sky, 2e-4 cd/m2
+       (21.83 mag/arcsec2, Crumey). Each star is drawn as one that many magnitudes fainter would be at
+       night. The Milky Way, the galaxies and nebulae fade with the sky's contrast: their
+       share of the light, against the sky's.
+       The day is skipped: if it's daytime the sky opens at the evening's sunset, and when the
+       time-lapse reaches sunrise it moves on to that evening's. How bright it's drawn is picked by eye:
+       from sunset to night the sky's light falls a millionfold, more than a screen can show, and the
+       page has to stay readable over it. */
+    const TW = window.SKY_TWILIGHT;
+    const DAY = Math.sin(-0.833 * RAD);                    // sunset as almanacs reckon it: the Sun's top edge on the horizon, refraction included
+    const NIGHT_SKY = 2e-4;                                // cd/m2
+    // The faintest point of light (lux) the eye can find against a background of B cd/m2, with its rods
+    // below 1.645e-2 cd/m2 and its cones above.
+    const threshold = (B) => (B < 1.645e-2 ? 1.706e-9 * (1 + Math.sqrt(1.259e3 * B)) ** 2
+      : 4.808e-8 * (1 + Math.sqrt(1.259e-1 * B)) ** 2);
+    const NIGHT_THRESHOLD = threshold(NIGHT_SKY);
+    // How many magnitudes fainter a star looks against twilight of L cd/m2 than at night, and how much
+    // of a faint glow's contrast is left.
+    const dimBy = (L) => (L > 1e-6 ? 2.5 * Math.log10(threshold(NIGHT_SKY + L) / NIGHT_THRESHOLD) : 0);
+    const contrastIn = (L) => NIGHT_SKY / (NIGHT_SKY + L);
+    // On screen (picked by eye): the sky's luminance taken logarithmically, from black at twice a dark
+    // night's up to 10^TW_TOP cd/m2 (low toward the Sun at sunset) at TW_MAX of full brightness, eased
+    // by TW_CURVE so it stays dark longer. It's painted small (TW_SCALE) and stretched, and quieted
+    // behind the text (to TW_HUSH), easing back over TW_EDGE pixels: gently, as the sky is smooth.
+    const TW_FLOOR = Math.log10(2 * NIGHT_SKY), TW_TOP = 3.5, TW_CURVE = 1.6, TW_MAX = 0.55;
+    const TW_SCALE = 1 / 12, TW_HUSH = 0.75, TW_EDGE = 420;
+    // CIE 1931 x, y to linear sRGB (IEC 61966-2-1), as the colour at full strength: the largest of r,
+    // g and b made 1. A colour beyond what a screen can show is moved toward white until it fits.
+    function chroma(x, y, out) {
+      const X = x / y, Z = (1 - x - y) / y;
+      let r = 3.2406 * X - 1.5372 - 0.4986 * Z, g = -0.9689 * X + 1.8758 + 0.0415 * Z, b = 0.0557 * X - 0.204 + 1.057 * Z;
+      const low = Math.min(r, g, b);
+      if (low < 0) { r -= low; g -= low; b -= low; }
+      const most = Math.max(r, g, b) || 1;
+      out[0] = r / most; out[1] = g / most; out[2] = b / most;
+      return out;
+    }
+    const encode = (c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
+    const decode = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+    // A direction on the J2000 equator (x, y, z) as east, north and up from here, at sidereal time `at`.
+    function toHorizon([x, y, z], out, at = lst) {
+      const r = Math.hypot(x, y, z), cd = Math.hypot(x, y) / r, sd = z / r, ha = at - Math.atan2(y, x), ch = Math.cos(ha);
+      out[0] = -cd * Math.sin(ha); out[1] = sd * cosLat - cd * sinLat * ch; out[2] = sd * sinLat + cd * cosLat * ch;
+      return out;
+    }
+    const sunDir = [0, 0, -1];                             // the Sun now, as east, north and up (set in placeBodies)
+
+    // The table for the Sun's height now, and lookups into its uneven grids by altitude (every quarter
+    // degree) and by angle round from the Sun (every half degree).
+    const twAlt = TW ? TW.alt : [], twAz = TW ? TW.az : [], twCells = twAlt.length * twAz.length;
+    const slice = { hs: NaN, lum: new Float32Array(twCells), x: new Float32Array(twCells), y: new Float32Array(twCells) };
+    function gridIndex(grid, step) {
+      const n = grid.length ? Math.round(grid[grid.length - 1] / step) + 1 : 0, idx = new Float32Array(n);
+      for (let k = 0, i = 0; k < n; k++) {
+        const v = k * step;
+        while (i < grid.length - 2 && grid[i + 1] <= v) i++;
+        idx[k] = i + Math.min(1, (v - grid[i]) / (grid[i + 1] - grid[i]));
+      }
+      return idx;
+    }
+    const altIndex = gridIndex(twAlt, 0.25), azIndex = gridIndex(twAz, 0.5);
+    function setSlice(hs) {
+      if (slice.hs === hs) return;
+      slice.hs = hs;
+      const s = TW.sun, x = Math.min(s.length - 1.0001, Math.max(0, (s[0] - hs) / (s[0] - s[1])));
+      const i = Math.floor(x), f = x - i, a = i * twCells, b = a + twCells;
+      for (let k = 0; k < twCells; k++) {
+        slice.lum[k] = (TW.lum[a + k] + (TW.lum[b + k] - TW.lum[a + k]) * f) / 100;
+        slice.x[k] = (TW.x[a + k] + (TW.x[b + k] - TW.x[a + k]) * f) / 1000;
+        slice.y[k] = (TW.y[a + k] + (TW.y[b + k] - TW.y[a + k]) * f) / 1000;
+      }
+    }
+    // The sky `alt` degrees up and `az` degrees round from the Sun: log10 of its luminance, then x, y.
+    const glowOut = [0, 0, 0];
+    function skyGlow(alt, az) {
+      const ai = altIndex[Math.min(altIndex.length - 1, Math.round(Math.max(0, alt) / 0.25))];
+      const zi = azIndex[Math.min(azIndex.length - 1, Math.round(az / 0.5))];
+      const i = Math.min(twAlt.length - 2, Math.floor(ai)), fi = ai - i;
+      const j = Math.min(twAz.length - 2, Math.floor(zi)), fj = zi - j;
+      const p = i * twAz.length + j, q = p + twAz.length;
+      const w00 = (1 - fi) * (1 - fj), w01 = (1 - fi) * fj, w10 = fi * (1 - fj), w11 = fi * fj;
+      const { lum, x, y } = slice;
+      glowOut[0] = lum[p] * w00 + lum[p + 1] * w01 + lum[q] * w10 + lum[q + 1] * w11;
+      glowOut[1] = x[p] * w00 + x[p + 1] * w01 + x[q] * w10 + x[q + 1] * w11;
+      glowOut[2] = y[p] * w00 + y[p + 1] * w01 + y[q] * w10 + y[q + 1] * w11;
+      return glowOut;
+    }
+
+    // The twilight painted small: its colour (dusk), what it takes from the faint glows (wash), and its
+    // luminance in each pixel (twLum), for the stars. Repainted when the view or the text moves, or the
+    // Sun by a twentieth of a degree (every few frames, and too little to see).
+    const dusk = document.createElement('canvas'), dctx = dusk.getContext('2d');
+    const wash = document.createElement('canvas'), wctx = wash.getContext('2d');
+    let twLum = new Float32Array(0), twW = 0, twH = 0, twKey = '', twilight = false;
+    function paintTwilight(top) {
+      const hs = Math.asin(Math.max(-1, Math.min(1, sunDir[2]))) / RAD;
+      twilight = !!TW && hs >= TW.sun[TW.sun.length - 1];
+      if (!twilight) return;
+      const t = kit.text;
+      const step = Math.round(hs * 20) / 20, toward = Math.round(Math.atan2(sunDir[0], sunDir[1]) / RAD * 20) / 20;
+      const key = `${step}|${toward}|${top}|${kit.w}|${kit.h}|${t.left}|${t.top}|${t.right}|${t.bottom}`;
+      if (key === twKey) return;
+      twKey = key;
+      setSlice(Math.min(TW.sun[0], step));
+      const w = Math.ceil(kit.w * TW_SCALE) + 1, h = Math.ceil(kit.h * TW_SCALE) + 1;
+      if (twW !== w || twH !== h) {
+        dusk.width = wash.width = twW = w;
+        dusk.height = wash.height = twH = h;
+        twLum = new Float32Array(w * h);
+      }
+      const img = dctx.createImageData(w, h), px = img.data, cut = wctx.createImageData(w, h), cx = cut.data;
+      const flat = Math.hypot(sunDir[0], sunDir[1]) || 1, se = sunDir[0] / flat, sn = sunDir[1] / flat;
+      const span = TW_TOP - TW_FLOOR, rgb = [0, 0, 0];
+      for (let j = 0; j < h; j++) {
+        for (let i = 0; i < w; i++) {
+          const X = (i + 0.5) / TW_SCALE, Y = (j + 0.5) / TW_SCALE;
+          unproject(X, Y + top, look);
+          const alt = Math.asin(Math.max(0, Math.min(1, look[2]))) / RAD;
+          const around = Math.hypot(look[0], look[1]) || 1;
+          const az = Math.acos(Math.max(-1, Math.min(1, (look[0] * se + look[1] * sn) / around))) / RAD;
+          const [lg, x, y] = skyGlow(alt, az);
+          const L = Math.pow(10, lg), p = j * w + i, k = p * 4;
+          twLum[p] = L;
+          cx[k + 3] = Math.round(255 * (1 - contrastIn(L)));
+          const v = Math.pow(Math.max(0, Math.min(1, (Math.log10(L + NIGHT_SKY) - TW_FLOOR) / span)), TW_CURVE)
+            * TW_MAX * quiet(X, Y, TW_HUSH, TW_EDGE);
+          if (v < 0.002) continue;
+          chroma(x, y, rgb);
+          const lin = decode(v);
+          px[k] = 255 * encode(rgb[0] * lin); px[k + 1] = 255 * encode(rgb[1] * lin); px[k + 2] = 255 * encode(rgb[2] * lin);
+          px[k + 3] = 255;
+        }
+      }
+      dctx.putImageData(img, 0, 0);
+      wctx.putImageData(cut, 0, 0);
+    }
+    // The twilight's luminance at a point on screen (cd/m2), and how many magnitudes it takes off a star there.
+    function lumAt(x, y) {
+      if (!twilight) return 0;
+      const i = Math.max(0, Math.min(twW - 1, (x * TW_SCALE) | 0)), j = Math.max(0, Math.min(twH - 1, (y * TW_SCALE) | 0));
+      return twLum[j * twW + i];
+    }
+    const dimAt = (x, y) => (twilight ? dimBy(lumAt(x, y)) : 0);
+
+    // Skipping the day. The next moment after `ms` the Sun sinks below DAY: in ten-minute steps, then halving.
+    const sunThen = [0, 0, 0];
+    const sunUp = (ms) => toHorizon(ephemeris.sun(ms), sunThen, lstAt(ms))[2] > DAY;
+    function nextDusk(ms) {
+      let t = ms;
+      for (let k = 0; k < 288 && sunUp(t); k++) t += 600000;
+      let lo = Math.max(ms, t - 600000), hi = t;
+      for (let k = 0; k < 20; k++) {
+        const mid = (lo + hi) / 2;
+        if (sunUp(mid)) lo = mid; else hi = mid;
+      }
+      return hi;
+    }
+    if (ephemeris && sunUp(skyStart)) skip = nextDusk(skyStart) - skyStart;
+    // Sunrise in the time-lapse fades across to sunset, over FADE_MS: the last frame before, drawn
+    // over the new sky and fading out.
+    const FADE_MS = 2500;
+    const before = document.createElement('canvas'), bctx = before.getContext('2d');
+    let fadeStart = null;
+    function skipDay(now) {
+      before.width = ctx.canvas.width;
+      before.height = ctx.canvas.height;
+      bctx.drawImage(ctx.canvas, 0, 0);
+      fadeStart = now;
+      const t = skyTime();
+      skip += nextDusk(t) - t;
+    }
+    function drawFade(now) {
+      if (fadeStart === null) return;
+      const p = (now - fadeStart) / FADE_MS;
+      if (p < 0 || p >= 1) { fadeStart = null; return; }
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1 - p * p * (3 - 2 * p);
+      ctx.drawImage(before, 0, 0);
+      ctx.restore();
+    }
+
+    /* Twinkling (scintillation). Pockets of warmer and cooler air high up bend starlight this way and
+       that, so the light reaching the eye pools and thins many times a second. Low down the light
+       crosses far more air, so low stars twinkle hard and stars overhead hardly at all: for an opening
+       as small as the eye's, the scintillation index grows as the airmass to the power 11/6 (Roddier
+       1981), up to where it saturates, near 1. Its size straight overhead (TWINKLE) and how often it
+       changes (TWINKLE_S) are picked by eye: the eye itself blurs the fastest flicker.
+       Near the horizon the colours twinkle apart. The air bends blue light a little more than red
+       (its refractive index, twilight.js), so the blue and the red reaching the eye from a star have
+       come by slightly different paths. Through the turbulence (twilight.js gives its height) they're
+       apart by the difference in bending, tan z, times the air below it seen slantwise (sec z): from a
+       few centimetres high up to a metre or so near the horizon. That's further apart than a ripple
+       in the light is wide (the Fresnel scale, sqrt(wavelength x distance)), so they brighten and fade
+       on their own and a bright star low down flashes colours. */
+    const TWINKLE = 0.01, TWINKLE_S = 0.12;
+    const REFRACTIVITY = window.SKY_REFRACTIVITY || { blue: 0, red: 0, km: 10, below: 0 };
+    const COLOUR_MAG = 3;                                  // the brightest stars, whose colour flashes show
+    const mix = (seed, k) => {                             // a fixed random number in [0, 1) for each (seed, k)
+      let h = Math.imul(seed ^ Math.imul(k, 0x9e3779b1), 0x85ebca6b);
+      h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
+      return (h >>> 0) / 4294967296;
+    };
+    // A smooth, random wobble with mean 0 and spread about 1, at time t (in TWINKLE_S).
+    function wobble(seed, t) {
+      const k = Math.floor(t), f = t - k, e = f * f * (3 - 2 * f);
+      const at = (n) => (mix(seed, 3 * n) + mix(seed, 3 * n + 1) + mix(seed, 3 * n + 2) - 1.5) * 2;
+      const a = at(k);
+      return a + (at(k + 1) - a) * e;
+    }
+    // How spread out the light's log is, for a scintillation index of TWINKLE x airmass^(11/6).
+    const spread = (mass) => Math.sqrt(Math.log1p(Math.min(1, TWINKLE * Math.pow(mass, 11 / 6))));
+    const flare = (s, g) => Math.exp(s * g - s * s / 2);   // log-normal, averaging 1
+    // A low bright star's red, green and blue twinkling, each its own share of the light.
+    const channels = [1, 1, 1];
+    // How alike a star's blue and red twinkling are, 1 to 0, at altitude `alt` and airmass `mass`.
+    function together(alt, mass) {
+      const apart = (REFRACTIVITY.blue - REFRACTIVITY.red) * Math.tan(Math.PI / 2 - alt) * mass * REFRACTIVITY.below * 1000;
+      return Math.exp(-(apart * apart) / (550e-9 * REFRACTIVITY.km * 1000 * mass));
+    }
+    function twinkleApart(seed, t, mass, same) {
+      const s = spread(mass), red = wobble(seed, t), other = wobble(seed ^ 0x5bd1e995, t);
+      const blue = same * red + Math.sqrt(1 - same * same) * other;
+      channels[0] = flare(s, red); channels[2] = flare(s, blue); channels[1] = Math.sqrt(channels[0] * channels[2]);
+      return channels;
+    }
+
     /* Hover a star or an object for its name and when the light reaching you now set out. */
     const label = document.createElement('div');
     label.className = 'sky-label';
@@ -957,12 +1229,14 @@
       for (const s of sky) {
         if (s.faint || !s.name || s.alt <= 0) continue;
         const d = Math.hypot(s.x - px, s.y - top - py);
+        if (d < 40 && s.mag + dimAt(s.x, s.y - top) > 6.5) continue;   // lost in the twilight
         if (d < Math.max(10, s.size * 0.3) && d < bestD + 4) { best = s; bestD = d; }
       }
       // The planets and the Moon are in front of everything else.
       for (const p of planets) {
         if (p.alt <= 0) continue;
         const d = Math.hypot(p.x - px, p.y - top - py);
+        if (d < 40 && p.mag + dimAt(p.x, p.y - top) > 6.5) continue;
         if (d < Math.max(10, p.size * 0.3) && d < bestD + 6) { best = p; bestD = d; }
       }
       if (ephemeris && face && moon.alt > 0 && Math.hypot(moon.x - px, moon.y - top - py) < Math.max(12, moon.r + 4)) best = moon;
@@ -1158,19 +1432,20 @@
         const hx = head.x, hy = head.y - top, tx = tail.x, ty = tail.y - top;
         // It brightens as it goes deeper, flares late, then goes out. At its brightest it's as bright
         // as a star of the same magnitude is drawn (see the faint stars), dimmed the same way by the air.
-        const flare = Math.sin(Math.PI * Math.pow(p, 1.4));
-        const a = Math.min(1, 0.22 + 0.3 * (LIMIT - m.mag)) * flare * air(head.alt) * quiet(hx, hy, 0.15, 120);
+        // In twilight it shows as one dimAt magnitudes fainter would at night.
+        const flash = Math.sin(Math.PI * Math.pow(p, 1.4)), mag = m.mag + dimAt(hx, hy);
+        const a = Math.max(0, Math.min(1, 0.22 + 0.3 * (LIMIT - mag))) * flash * air(head.alt) * quiet(hx, hy, 0.15, 120);
         if (a < 0.01) continue;
         const grad = ctx.createLinearGradient(hx, hy, tx, ty);
         grad.addColorStop(0, rgba(m.head, a));
         grad.addColorStop(0.3, rgba([255, 220, 170], a * 0.6));
         grad.addColorStop(1, rgba([255, 170, 110], 0));
         ctx.strokeStyle = grad;
-        ctx.lineWidth = Math.min(3, 0.7 + 0.35 * (LIMIT - m.mag));
+        ctx.lineWidth = Math.min(3, Math.max(0.7, 0.7 + 0.35 * (LIMIT - mag)));
         ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(tx, ty); ctx.stroke();
         // A bright one's head glows like a bright star's.
-        if (m.mag < 2) {
-          const size = Math.min(40, 4 + (2 - m.mag) * 6);
+        if (mag < 2) {
+          const size = Math.min(40, 4 + (2 - mag) * 6);
           ctx.globalAlpha = a;
           ctx.drawImage(glows[2], hx - size / 2, hy - size / 2, size, size);
           ctx.globalAlpha = 1;
@@ -1179,23 +1454,60 @@
     }
 
     let satellite = null, nextSatellite = 20000;
+    // A star's spikes keep its steady size as it twinkles: they're the telescope's, not the air's.
+    function drawSpike(spike, x, y, size) {
+      const d = size * 1.5;
+      ctx.drawImage(spike, x - d / 2, y - d / 2, d, d);
+    }
+    // Each star twinkles on its own (see the twinkling, above): low ones, seen through more air,
+    // harder, and the brightest of those in colour. In twilight it's drawn as a star `dim`
+    // magnitudes fainter would be.
     function drawPoints(list, now, fill, top) {
+      const t = now / 1000 / TWINKLE_S;
       for (const s of list) {
         if (s.alt <= 0) continue;
         const x = s.x, y = s.y - top;
         if (x < -30 || x > kit.w + 30 || y < -30 || y > kit.h + 30) continue;
-        // Low stars are seen through more air: dimmer, and twinkling harder.
-        const low = 1 - s.alt / (Math.PI / 2);
-        const twinkle = 1 - (s.depth + low * 0.15) * (0.5 + 0.5 * Math.sin(now * 0.001 * s.speed * TAU + s.phase));
-        const a = Math.min(1, s.base * twinkle * air(s.alt) * quiet(x, y, 0.5, 100));
+        let size = s.size, base = s.base, point = s.faint || s.glow === undefined, spike = s.spike, dim = 0;
+        if (twilight) {
+          dim = dimAt(x, y);
+          if (dim > 0.01) {
+            const l = starLook(s.mag + dim, !!s.dust);
+            size = l.size; base = l.base;
+            if (!s.dust) { point = l.faint; spike = l.spike ? s.spike : null; }
+            if (base < 0.012) continue;
+          }
+        }
+        const mass = airmass(s.alt), clear = dimmed(mass) * quiet(x, y, 0.5, 100);
+        const same = point || s.mag + dim > COLOUR_MAG ? 1 : together(s.alt, mass);
+        if (same < 0.97) {
+          // Its red, green and blue twinkling apart, added together.
+          const c = twinkleApart(s.seed, t, mass, same), rgb = TINT_RGB[s.tint];
+          const mean = Math.cbrt(c[0] * c[1] * c[2]), d = size * Math.sqrt(Math.max(1, mean));
+          ctx.globalCompositeOperation = 'lighter';
+          for (let k = 0; k < 3; k++) {
+            ctx.globalAlpha = Math.min(1, base * c[k] * rgb[k] * clear);
+            ctx.drawImage(primaries[k], x - d / 2, y - d / 2, d, d);
+          }
+          ctx.globalCompositeOperation = 'source-over';
+          if (spike) {
+            ctx.globalAlpha = Math.min(1, base * mean * clear);
+            drawSpike(spike, x, y, size);
+          }
+          continue;
+        }
+        // Brighter than full, a glowing star grows a little instead.
+        const lit = base * flare(spread(mass), wobble(s.seed, t)) * clear;
+        const a = Math.min(1, lit);
         if (a < 0.012) continue;
         ctx.globalAlpha = a;
-        if (s.glow === undefined || s.faint) {
+        if (point) {
           if (fill !== s.tint) { fill = s.tint; ctx.fillStyle = TINTS[fill]; }
-          ctx.fillRect(x - s.size / 2, y - s.size / 2, s.size, s.size);
+          ctx.fillRect(x - size / 2, y - size / 2, size, size);
         } else {
-          ctx.drawImage(s.glow, x - s.size / 2, y - s.size / 2, s.size, s.size);
-          if (s.spike) { const d = s.size * 1.5; ctx.drawImage(s.spike, x - d / 2, y - d / 2, d, d); }
+          const d = size * Math.sqrt(Math.min(2, lit / a));
+          ctx.drawImage(s.glow, x - d / 2, y - d / 2, d, d);
+          if (spike) drawSpike(spike, x, y, size);
         }
       }
       return fill;
@@ -1206,15 +1518,21 @@
         if (p.alt <= 0) continue;
         const x = p.x, y = p.y - top;
         if (x < -30 || x > kit.w + 30 || y < -30 || y > kit.h + 30) continue;
-        const a = Math.min(1, p.base * air(p.alt) * quiet(x, y, 0.5, 100));
+        let size = p.size, base = p.base, faint = p.faint, spike = p.spike;
+        const dim = dimAt(x, y);
+        if (dim > 0.01) {
+          const l = starLook(p.mag + dim, false);
+          size = l.size; base = l.base; faint = l.faint; spike = l.spike ? p.spike : null;
+        }
+        const a = Math.min(1, base * air(p.alt) * quiet(x, y, 0.5, 100));
         if (a < 0.012) continue;
         ctx.globalAlpha = a;
-        if (p.faint) {
+        if (faint) {
           ctx.fillStyle = TINTS[p.tint];
-          ctx.fillRect(x - p.size / 2, y - p.size / 2, p.size, p.size);
+          ctx.fillRect(x - size / 2, y - size / 2, size, size);
         } else {
-          ctx.drawImage(glows[p.tint], x - p.size / 2, y - p.size / 2, p.size, p.size);
-          if (p.spike) { const d = p.size * 1.5; ctx.drawImage(p.spike, x - d / 2, y - d / 2, d, d); }
+          ctx.drawImage(glows[p.tint], x - size / 2, y - size / 2, size, size);
+          if (spike) { const d = size * 1.5; ctx.drawImage(spike, x - d / 2, y - d / 2, d, d); }
         }
       }
       ctx.globalAlpha = 1;
@@ -1262,6 +1580,7 @@
       update(now, dt) {
         if (clockStart === null) clockStart = now;
         clockNow = now;
+        if (ephemeris && sunUp(skyTime())) skipDay(now);       // sunrise: on to the evening
         placeSky();
         spawnMeteors(now, dt);
         for (let i = meteors.length - 1; i >= 0; i--) if (now - meteors[i].start >= meteors[i].life) meteors.splice(i, 1);
@@ -1275,6 +1594,7 @@
       },
       draw(now) {
         const top = kit.scroll * SKY_K;                    // how far the sky has slid up with the page
+        paintTwilight(top);
         keepLabel(top);
         ctx.clearRect(0, 0, kit.w, kit.h);
         ctx.save();
@@ -1304,10 +1624,24 @@
           ctx.drawImage(o.sprite, -o.size / 2, -o.size / 2, o.size, o.size);
           ctx.restore();
         }
+        // Twilight takes the faint glows' contrast: the Milky Way, galaxies and nebulae.
+        if (twilight) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'destination-out';
+          ctx.drawImage(wash, 0, 0, twW / TW_SCALE, twH / TW_SCALE);
+          ctx.restore();
+        }
         drawPoints(sky, now, drawPoints(dust, now, -1, top), top);
         ctx.globalAlpha = 1;
         drawPlanets(top);
         drawMoon(top);
+        // And the twilight's own light, behind everything (the Moon's dark side included).
+        if (twilight) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'destination-over';
+          ctx.drawImage(dusk, 0, 0, twW / TW_SCALE, twH / TW_SCALE);
+          ctx.restore();
+        }
 
         if (hovered && hovered.alt > 0) {
           const x = hovered.x, y = hovered.y - top;
@@ -1325,6 +1659,7 @@
           ctx.globalAlpha = 1;
         }
         drawMeteors(now, top);
+        drawFade(now);
       },
     };
   }
