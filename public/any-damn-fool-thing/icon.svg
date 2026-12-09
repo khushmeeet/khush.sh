@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Two cards, one tilted behind the other: the pile you swipe through. -->
+  <rect width="64" height="64" rx="14" fill="#1a1a1a"/>
+  <rect x="15" y="13" width="27" height="35" rx="4.5" fill="#5f5c57" transform="rotate(-11 28.5 30.5)"/>
+  <g transform="rotate(7 35.5 33.5)">
+    <rect x="22" y="16" width="27" height="35" rx="4.5" fill="#efeeeb"/>
+    <rect x="27" y="24" width="17" height="2.6" rx="1.3" fill="#b3afa8"/>
+    <rect x="27" y="29.5" width="17" height="2.6" rx="1.3" fill="#b3afa8"/>
+    <rect x="27" y="35" width="11" height="2.6" rx="1.3" fill="#b3afa8"/>
+  </g>
+</svg>

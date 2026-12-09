@@ -241,9 +241,11 @@ a:hover {
 }
 
 .pages a {
+  position: relative;
   display: inline-block;
   padding: 0.6rem 0;
   font-size: 0.75rem;
+  line-height: 1.7; /* as inherited; the underline below is placed from it */
   letter-spacing: 0.22em;
   margin-right: -0.22em; /* the last letter's tracking would push the word off-center */
   text-transform: uppercase;
@@ -252,8 +254,35 @@ a:hover {
   transition: color 0.2s;
 }
 
+/* The underline is a row of the font's own dots. Doto draws on a 0.1em grid
+   of 0.06em square dots, each letter 0.6em wide with its first column at
+   0.02em and its last ending 0.12em before the next letter. The baseline
+   sits 0.5em above the bottom of the 1.7 line: half the 0.5em leading plus
+   the 0.25em descent. The row sits on the grid, two empty rows below the
+   letters, and runs from the first letter's first column to the last
+   letter's last, ignoring the trailing tracking. */
+.pages a::after {
+  content: "";
+  position: absolute;
+  left: 0.02em;
+  right: calc(0.22em + 0.08em); /* tracking, then side bearing less one gap, so the last tile ends on a dot */
+  top: calc(100% - 0.6rem - 0.5em + 0.22em);
+  height: 0.06em;
+  /* One dot in the top left of each 0.1em tile. Across, `space` fits whole
+     tiles only, so the row never ends in a cut dot; down, rows repeat. */
+  background: conic-gradient(from 270deg at 0.06em 0.06em, currentColor 25%, transparent 0)
+    0 0 / 0.1em 0.1em;
+  background-repeat: space repeat;
+  filter: drop-shadow(0 0 2px var(--halo)); /* the same halo the letters have */
+}
+
 .pages a:hover {
   color: var(--ink);
+}
+
+/* A second row on hover, as other links thicken. */
+.pages a:hover::after {
+  height: 0.16em;
 }
 
 .divider {

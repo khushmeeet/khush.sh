@@ -11,7 +11,9 @@ window.SITE = {
 
   // Text links in the row under the intro, shown in capitals.
   // e.g. { label: 'Blog', url: '/blog' }. Empty hides the row's divider too.
-  pages: [],
+  pages: [
+    { label: 'Any Damn Fool Thing', url: '/any-damn-fool-thing/' },
+  ],
 
   // icon matches a symbol in index.html: bluesky, github, mail
   links: [

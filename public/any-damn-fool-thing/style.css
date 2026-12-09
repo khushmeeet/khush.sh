@@ -1,0 +1,261 @@
+/* Any Damn Fool Thing: one screenshot at a time on a quiet background.
+   The screenshot itself is the card; the next one waits hidden underneath.
+   Light or dark follows the system setting. */
+
+:root {
+  color-scheme: light dark;
+
+  --bg: #efeeeb;
+  --ink: #1a1a1a;
+  --muted: #86837d;
+  --line: rgb(0 0 0 / 0.08);
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 12px 32px -8px rgb(0 0 0 / 0.18);
+  --button: #ffffff;
+  --button-hover: #f7f6f4;
+
+  --card-width: 520px;
+  --spring: cubic-bezier(0.3, 1.25, 0.5, 1); /* settles with a slight overshoot */
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161615;
+    --ink: #ecebe8;
+    --muted: #8f8c86;
+    --line: rgb(255 255 255 / 0.1); /* an edge for black screenshots */
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -8px rgb(0 0 0 / 0.6);
+    --button: #232321;
+    --button-hover: #2c2c2a;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-tap-highlight-color: transparent; /* no gray flash over tapped buttons */
+  -webkit-text-size-adjust: 100%; /* no text inflation in landscape */
+}
+
+html,
+body {
+  overscroll-behavior: none; /* no pull-to-refresh or page bounce */
+}
+
+/* Header, card and controls fill exactly one screen; only long cards scroll.
+   The padding keeps them clear of the notch and the home indicator. */
+body {
+  margin: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overflow: hidden;
+  color: var(--ink);
+  font-family: var(--font);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* Header */
+
+.top {
+  width: min(100% - 2.5rem, var(--card-width));
+  margin-inline: auto;
+  padding-block: 1.5rem 1.25rem;
+  text-align: center;
+}
+
+.top h1 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.tagline {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  text-wrap: balance;
+}
+
+/* How many posts there are, faint in the top right corner, level with the
+   title. Fixed, so it takes no row in the body's grid. */
+.count {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 1.5rem);
+  right: calc(env(safe-area-inset-right) + 1.25rem);
+  margin: 0;
+  color: var(--muted);
+  opacity: 0.6;
+  font-size: 0.6875rem;
+  line-height: 1.2rem; /* the title's line height, so their middles line up */
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+/* The smallest phones have no room beside the title: tuck it in above. */
+@media (max-width: 350px) {
+  .count {
+    top: calc(env(safe-area-inset-top) + 0.375rem);
+    line-height: 1rem;
+  }
+}
+
+/* The pile: every card shares one grid cell, centered. */
+
+.stack {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  width: min(100% - 2.5rem, var(--card-width));
+  height: 100%;
+  margin-inline: auto;
+}
+
+.card {
+  grid-area: 1 / 1;
+  z-index: 3;
+  width: 100%;
+  max-height: 100%;
+  overflow-y: auto; /* long posts and stories scroll inside their card */
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border-radius: 14px;
+  outline: 1px solid var(--line); /* an edge where a screenshot matches the page */
+  outline-offset: -1px;
+  box-shadow: var(--shadow);
+  cursor: grab;
+  touch-action: pan-y; /* vertical swipes scroll the card, sideways ones drag it */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none; /* holding a card before dragging shows no menu */
+  transition:
+    scale 400ms var(--spring),
+    translate 350ms var(--spring),
+    rotate 350ms var(--spring),
+    opacity 250ms;
+}
+
+.card img {
+  display: block;
+  width: 100%;
+  height: auto;
+  pointer-events: none; /* no native image dragging */
+}
+
+/* The next card hides underneath, slightly smaller. app.js sets --reveal
+   from 0 to 1 as the top card is dragged away, bringing it into view. */
+.card[data-depth="1"] {
+  z-index: 2;
+  opacity: var(--reveal, 0);
+  scale: calc(0.94 + 0.06 * var(--reveal, 0));
+}
+
+.card[data-depth="2"] {
+  z-index: 1;
+  opacity: 0;
+  scale: 0.94;
+}
+
+.card.is-dragging,
+.stack:has(.is-dragging) .card[data-depth="1"] {
+  transition: none; /* follow the finger exactly */
+}
+
+.card.is-dragging {
+  cursor: grabbing;
+}
+
+.card.is-leaving {
+  z-index: 4;
+  pointer-events: none;
+}
+
+/* Controls */
+
+.controls {
+  display: flex;
+  justify-content: center;
+  gap: 0.75rem;
+  padding-block: 1.5rem;
+}
+
+.nav-button {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  color: var(--ink);
+  background: var(--button);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  cursor: pointer;
+  touch-action: manipulation; /* no wait for a double-tap: taps register at once */
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background-color 150ms, transform 100ms;
+}
+
+.nav-button svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Only for a real mouse: on touch screens a hover color sticks after a tap. */
+@media (hover: hover) and (pointer: fine) {
+  .nav-button:hover:not(:disabled) {
+    background: var(--button-hover);
+  }
+}
+
+.nav-button:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.nav-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* Phones in landscape: give the card the height the header and buttons were using. */
+@media (max-height: 500px) {
+  .top {
+    padding-block: 0.625rem 0.5rem;
+  }
+
+  .tagline {
+    display: none;
+  }
+
+  .count {
+    top: calc(env(safe-area-inset-top) + 0.625rem);
+  }
+
+  .controls {
+    padding-block: 0.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: opacity 200ms;
+  }
+}
