@@ -14,15 +14,13 @@ The site lives in `public/`. `wrangler.jsonc` tells Cloudflare to serve that fol
 | `public/season.js` | Works out the season before the page paints |
 | `public/render.js` | Fills the page from `content.js` |
 | `public/backgrounds.js` | The animated backgrounds, and switching between them |
-| `public/stars.js` | The `stars` background, including where the Moon and planets are at any moment, the meteors, the twilight, and the twinkling. Loaded, with `sky.js`, `orbits.js`, `meteors.js` and `twilight.js`, only when that background is picked |
+| `public/stars.js` | The `stars` background, including where the Moon and planets are at any moment, the meteors, and the twinkling. Loaded, with `sky.js`, `orbits.js` and `meteors.js`, only when that background is picked |
 | `public/sky.js` | The real sky for the `stars` background: every naked-eye star, the Milky Way, and 125 galaxies, nebulae and clusters. Built by `tools/pack_sky.py`; don't edit by hand |
 | `tools/pack_sky.py` | Downloads the star catalogs and builds `public/sky.js` from them (see "The sky's data" below) |
 | `public/orbits.js` | How the Moon and planets move, and the Moon's face, for the `stars` background. Built by `tools/pack_orbits.py`; don't edit by hand |
 | `tools/pack_orbits.py` | Downloads JPL's planet tables, the ELP 2000-82B lunar theory and NASA's map of the Moon, and builds `public/orbits.js` from them |
 | `public/meteors.js` | The meteor showers for the `stars` background: when each is active, how strong, and where its radiant is. Built by `tools/pack_meteors.py`; don't edit by hand |
 | `tools/pack_meteors.py` | Downloads the IMO's meteor shower calendar and the measurements of how each shower rises and falls, and builds `public/meteors.js` from them |
-| `public/twilight.js` | The sky's glow at dusk and dawn for the `stars` background, for every height of the Sun down to 20° below the horizon and every direction. Built by `tools/pack_twilight.py`; don't edit by hand |
-| `tools/pack_twilight.py` | Downloads the solar spectrum, the eye's colour matching functions, ozone and haze measurements, and builds `public/twilight.js` by working out how the air scatters sunlight |
 | `public/fonts/` | Doto in two weights, with its license |
 | `public/favicon.svg`, `favicon.ico`, `apple-touch-icon.png` | The icon: a dot-matrix "K". The PNG and ICO are rendered from the SVG (square corners, since iOS rounds them itself) |
 | `public/og.png` | The 1200×630 card shown when the link is shared. The `og:` tags in `index.html` point to it at `https://khush.sh/og.png`; regenerate it if the name or intro changes |
@@ -37,14 +35,12 @@ The Moon and the planets are there too, worked out for the moment on screen. The
 
 Meteors cross it as often as you'd really see them. Most nights that's a few an hour from anywhere in the sky (sporadic meteors), more toward dawn. On a shower's dates there are many more, all flying out from the shower's radiant: the Geminids from Gemini in mid-December, the Perseids from Perseus in August. A shower builds and fades over its dates, and you see more of it the higher its radiant is, none while it's below the horizon. Each meteor's path, length, speed and brightness are worked out as the real one's would be: most are faint, a few are bright. The time-lapse runs an hour of sky every minute, so a shower's peak night is busy. At the Geminids' best that's two or three a second.
 
-The sky gets dark the way it really does. After sunset it glows deep blue overhead, paler and warmer low toward the west, where the Sun went down. The stars come out as it fades, the brightest first, at the moment each would show against a sky that bright, and the Milky Way comes out last. Before dawn it runs the other way. The daytime is skipped. Opened by day, the sky starts at that evening's sunset, and when the time-lapse reaches sunrise it fades across to the next evening.
-
 Stars twinkle as the air makes them: hardly at all overhead and hard near the horizon, where their light crosses far more air. Low bright stars like Sirius flash colours too, since by the time the air has bent their blue and red light apart, each twinkles on its own.
 
 Hover (or tap) a bright star or an object for its name and when the light reaching you now set out. The Moon also shows its phase, and the Moon and planets show their distance.
 
 - **Choose the default** with `background` in `content.js`. `'season'` (the default) follows the time of year: winter in Dec–Feb, garden in Mar–May, sunlight in Jun–Aug, autumn in Sep–Nov. Or name one, e.g. `background: 'stars'`.
-- **Preview** any of them by adding `?bg=winter` (or any name) to the address. For `stars`, add `&sky=` and a moment to open on it instead of now, e.g. `?bg=stars&sky=2026-12-14T02:00-08:00` for the Geminids' peak, or `?bg=stars&sky=2026-12-06T17:00-08:00` for a December dusk. A daytime moment opens at that evening's sunset.
+- **Preview** any of them by adding `?bg=winter` (or any name) to the address. For `stars`, add `&sky=` and a moment to open on it instead of now, e.g. `?bg=stars&sky=2026-12-14T02:00-08:00` for the Geminids' peak.
 - **Try them all** by adding `?tweaks` to the address; a picker appears in the bottom-left corner.
 - The round button in the bottom-right pauses all motion. Anyone with "reduce motion" turned on gets a still background.
 
@@ -104,30 +100,7 @@ python3 tools/pack_meteors.py build meteor-data public/meteors.js
 
 The IMO publishes each year's calendar in the autumn before. To move to a new one, set `CALENDAR_YEAR` at the top of `tools/pack_meteors.py` and rebuild.
 
-`public/twilight.js`, the twilight, is built by working out the light itself. For the Sun at each height from the horizon to 20° below it, it adds up, wavelength by wavelength, the sunlight scattered toward you along every line of sight (by air and by haze, dimmed on the way, with ozone taking out the yellow), then turns that into a brightness and a colour as the eye sees them. These are what goes in:
-
-| What | Source |
-| --- | --- |
-| Sunlight above the air | The TSIS-1 Hybrid Solar Reference Spectrum (Coddington et al. 2021, GRL 48), from [LASP's LISIRD](https://lasp.colorado.edu/lisird/) |
-| How the eye weighs each wavelength | The [CIE 1931 2° colour matching functions](https://cie.co.at/datatable/cie-1931-colour-matching-functions-2-degree-observer), or the same table from [CVRL](http://www.cvrl.org/) when the CIE's server is down |
-| How thin the air gets with height | The U.S. Standard Atmosphere, 1976 |
-| How air scatters light | Bodhaine et al. 1999, "On Rayleigh optical depth calculations" (J. Atmos. Oceanic Technol. 16), from air's refractive index (Peck & Reeder 1972) and its depolarisation (Bates 1984) |
-| Ozone: how strongly it absorbs | Serdyuchenko et al. 2014 (AMT 7), from the [University of Bremen](https://www.iup.uni-bremen.de/gruppen/molspec/downloads/serdyuchenkogorshelevversionjuly2013.zip), at the ozone's mean temperature |
-| Ozone: how much there is, and where | NOAA's [ozonesondes from Trinidad Head](https://gml.noaa.gov/aftp/data/ozwv/Ozonesonde/Trinidad%20Head,%20California/100%20Meter%20Average%20Files/), California, the nearest station: the first flight of each month, 2015 to 2024, averaged (320 Dobson units) |
-| Haze | [AERONET](https://aeronet.gsfc.nasa.gov/)'s NASA Ames site at Moffett Field: the median day's aerosol optical depth, its Ångström exponent, how much light it absorbs and how far forward it scatters |
-| The Earth's radius | JPL, [Planetary Physical Parameters](https://ssd.jpl.nasa.gov/planets/phys_par.html) |
-| Light scattered more than once | Hillaire 2020, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique" (Computer Graphics Forum 39) |
-
-Checked: the air's own scattering comes to an optical depth of 0.098 at 550 nm, the textbook figure. Overhead the sky falls from 148 cd/m² at sunset to 0.45 at the end of civil twilight (the Sun 6° down), and fades below the night sky's own light with the Sun 14° down, before astronomical twilight ends at 18°.
-
-Picked rather than measured: how high the haze reaches (AERONET measures how much there is, not its height), the top of the air (100 km), the ground taken to reflect nothing, and the height of the turbulence that makes stars twinkle (10 km). Left out: refraction, the Sun's disc, and the stratosphere's thin haze, which gives some twilights a purple tinge.
-
-`stars.js` uses the table like this. A star is seen when it stands out from the sky behind it by enough; against a brighter sky it needs to be brighter. How much brighter is Hecht's threshold (1947), in [Crumey's](https://arxiv.org/abs/1405.4209) modern form (MNRAS 442, 2014, eq. 20), from a dark night's sky (2 × 10⁻⁴ cd/m², his figure). So in twilight each star is drawn as one that many magnitudes fainter would be at night, and the Milky Way, the galaxies and nebulae fade with their contrast. Twinkling grows as the airmass to the power 11/6 (Roddier 1981, Progress in Optics 19). How bright the twilight is drawn on screen, and how strong and quick the twinkling is, are picked by eye: from sunset to night the sky's light falls a millionfold, more than a screen can show, and the page has to stay readable over it.
-
-```sh
-python3 tools/pack_twilight.py fetch sun-data     # downloads the sources (about 17 MB)
-python3 tools/pack_twilight.py build sun-data public/twilight.js
-```
+The twinkling needs no data file. It grows as the airmass to the power 11/6 (Roddier 1981, Progress in Optics 19). Low stars' colours come apart by how much more the air bends blue light (450 nm) than red (650 nm), from air's refractive index (Peck & Reeder 1972), across the air below the turbulence, from the U.S. Standard Atmosphere, 1976. The height of that turbulence (10 km) and how strong and quick the twinkling is are picked by eye.
 
 ## Common edits
 
