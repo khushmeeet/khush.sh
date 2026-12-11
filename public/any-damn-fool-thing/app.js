@@ -7,6 +7,9 @@
 //   { id, images: [{ src, width, height, text }] }
 // A post with several images is a story; its card scrolls through the pages.
 // `text` is what OCR read from the image and becomes its alt text.
+// The stars behind the cards are space.js; moving between cards pushes them.
+
+import { travel } from "./space.js";
 
 const stack = document.querySelector("#stack");
 const backButton = document.querySelector("#back");
@@ -52,6 +55,7 @@ async function init() {
 // Throws the top card off to the left (-1) or right (1); the next one rises.
 function next(direction = -1) {
   throwAway(pile.shift(), direction);
+  travel(1);
   position++;
   fillDeck();
   pile.push(addCard(deck[position + PILE_SIZE - 1]));
@@ -61,6 +65,7 @@ function next(direction = -1) {
 // Brings the previous card back onto the top of the pile.
 function back() {
   if (position === 0) return;
+  travel(-1);
   position--;
   pile.pop().remove();
   const card = addCard(deck[position]);

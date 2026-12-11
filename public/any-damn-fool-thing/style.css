@@ -1,33 +1,21 @@
-/* Any Damn Fool Thing: one screenshot at a time on a quiet background.
+/* Any Damn Fool Thing: one screenshot at a time, floating in space.
    The screenshot itself is the card; the next one waits hidden underneath.
-   Light or dark follows the system setting. */
+   The stars behind them are drawn by space.js, so the page is always dark. */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
 
-  --bg: #efeeeb;
-  --ink: #1a1a1a;
-  --muted: #86837d;
-  --line: rgb(0 0 0 / 0.08);
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 12px 32px -8px rgb(0 0 0 / 0.18);
-  --button: #ffffff;
-  --button-hover: #f7f6f4;
+  --bg: #000000;
+  --ink: #ecedf0;
+  --muted: #8c8e94;
+  --line: rgb(255 255 255 / 0.1); /* an edge for black screenshots */
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 12px 32px -8px rgb(0 0 0 / 0.7);
+  --button: rgb(40 40 44 / 0.55); /* see-through, over a blur of the stars */
+  --button-hover: rgb(60 60 66 / 0.65);
 
   --card-width: 520px;
   --spring: cubic-bezier(0.3, 1.25, 0.5, 1); /* settles with a slight overshoot */
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, system-ui, sans-serif;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #161615;
-    --ink: #ecebe8;
-    --muted: #8f8c86;
-    --line: rgb(255 255 255 / 0.1); /* an edge for black screenshots */
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -8px rgb(0 0 0 / 0.6);
-    --button: #232321;
-    --button-hover: #2c2c2a;
-  }
 }
 
 *,
@@ -60,6 +48,16 @@ body {
   font-family: var(--font);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
+}
+
+/* The stars, behind everything. */
+.space {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 :focus-visible {
@@ -202,6 +200,8 @@ body {
   background: var(--button);
   border: 1px solid var(--line);
   border-radius: 50%;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   cursor: pointer;
   touch-action: manipulation; /* no wait for a double-tap: taps register at once */
   user-select: none;
