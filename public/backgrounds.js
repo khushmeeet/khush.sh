@@ -1898,6 +1898,10 @@
       if (running) clock += dt;
       measureText();
       if (running) scene.update(clock, dt);
+      // The scale for a sharp screen, set again every frame. A browser can drop a canvas's GPU context
+      // and hand it back (on a refresh, or short of memory), and it comes back at 1x: the scene would
+      // then draw a quarter-size picture in the top-left corner.
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       scene.draw(clock);
       lastFrame = now;
       dirty = false;
@@ -1912,6 +1916,11 @@
     if (scene.parallax) dirty = true;
   }, { passive: true });
   canvas.addEventListener('click', (e) => { if (scene.click) { scene.click(e.clientX, e.clientY); dirty = true; } });
+  // A canvas whose GPU context was dropped comes back blank, and so do the sprites a scene painted for
+  // itself: build the scene again.
+  for (const c of [canvas, softCanvas]) {
+    c.addEventListener('contextrestored', () => { if (sceneName && size()) use(sceneName); });
+  }
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { scene.colors(); dirty = true; });
 
   for (const input of document.querySelectorAll('input[name="bg"]')) {
